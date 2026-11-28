@@ -83,7 +83,7 @@
 
   <div id="startScreen">
     <h2>Amen Break Tattoo Scanner</h2>
-    <p>Tap below to open camera and place your circular tattoo anywhere inside the ring.</p>
+    <p>Tap below to open camera and place your circular tattoo inside the ring.</p>
     <button id="startBtn" onclick="startScanner()">Start Scanner</button>
   </div>
 
@@ -148,67 +148,83 @@
         ctx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, 120, 120);
         const data = ctx.getImageData(0, 0, 120, 120).data;
 
+        const lumGrid = new Float32Array(120 * 120);
         let centerSum = 0, centerCount = 0;
-        let outerSum = 0, outerCount = 0;
-        const scanPixels = [];
+        let centerMin = 255, centerMax = 0;
 
         for (let y = 0; y < 120; y++) {
           for (let x = 0; x < 120; x++) {
+            const idx = (y * 120 + x) * 4;
+            const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+            lumGrid[y * 120 + x] = lum;
+
             const dx = x - 60;
             const dy = y - 60;
             const dist = Math.sqrt(dx * dx + dy * dy);
-            const idx = (y * 120 + x) * 4;
-            const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
 
-            // Pinpoint center skin/paper sample
-            if (dist < 7) {
+            // Empty inner circle must stay clean and uniform
+            if (dist < 14) {
               centerSum += lum;
               centerCount++;
-            } 
-            // Wide size-independent zone covering small to large circles inside the reticle
-            else if (dist >= 8 && dist <= 55) {
-              const angle = Math.atan2(dy, dx) + Math.PI;
-              const sector = Math.min(7, Math.floor((angle / (Math.PI * 2)) * 8));
-              scanPixels.push({ sector, lum });
-            } 
-            // Outer clean border right at the dashed line
-            else if (dist > 56 && dist <= 60) {
-              outerSum += lum;
-              outerCount++;
+              if (lum < centerMin) centerMin = lum;
+              if (lum > centerMax) centerMax = lum;
             }
           }
         }
 
         const centerAvg = centerSum / centerCount;
-        const outerAvg = outerSum / outerCount;
-        const bgRef = Math.max(centerAvg, outerAvg);
+        const centerUniform = (centerMax - centerMin) < 45;
 
-        const inkCounts = new Array(8).fill(0);
-        let totalInk = 0;
+        // Check 8 pie slices around the ring for sharp ink-to-background edges
+        const sharpEdges = new Array(8).fill(0);
+        const darkPixels = new Array(8).fill(0);
+        let totalRing = 0;
+        let totalDark = 0;
 
-        for (let i = 0; i < scanPixels.length; i++) {
-          const p = scanPixels[i];
-          if (p.lum < bgRef - 16) {
-            inkCounts[p.sector]++;
-            totalInk++;
+        for (let y = 4; y < 116; y++) {
+          for (let x = 4; x < 116; x++) {
+            const dx = x - 60;
+            const dy = y - 60;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist >= 16 && dist <= 54) {
+              totalRing++;
+              const lum = lumGrid[y * 120 + x];
+              const angle = Math.atan2(dy, dx) + Math.PI;
+              const sector = Math.min(7, Math.floor((angle / (Math.PI * 2)) * 8));
+
+              // Must be significantly darker than the empty inner center (ignores soft wall shadows)
+              if (lum < centerAvg - 28) {
+                darkPixels[sector]++;
+                totalDark++;
+              }
+
+              // Check sharp local jump between neighboring pixels (ink edge vs smooth wall gradient)
+              const right = lumGrid[y * 120 + (x + 1)];
+              const down = lumGrid[(y + 1) * 120 + x];
+              if (Math.abs(lum - right) > 26 || Math.abs(lum - down) > 26) {
+                sharpEdges[sector]++;
+              }
+            }
           }
         }
 
         let activeSectors = 0;
         for (let s = 0; s < 8; s++) {
-          if (inkCounts[s] >= 4) {
+          if (darkPixels[s] >= 4 && sharpEdges[s] >= 3) {
             activeSectors++;
           }
         }
 
-        const inkRatio = totalInk / scanPixels.length;
-        // Works whether the waveform is small near the center or large near the edge
-        const detected = activeSectors >= 6 && inkRatio > 0.02 && inkRatio < 0.65;
+        const inkRatio = totalDark / totalRing;
+
+        // Requires: clean empty center + sharp ink edges in at least 6 of 8 slices around the ring
+        const detected = centerUniform && activeSectors >= 6 && inkRatio > 0.03 && inkRatio < 0.55;
 
         if (detected) {
           missCount = 0;
           hitCount++;
-          if (!isPlaying && hitCount >= 2) {
+          if (!isPlaying && hitCount >= 3) {
             isPlaying = true;
             reticle.classList.add('active');
             msg.textContent = 'Playing Amen Break...';
@@ -221,7 +237,7 @@
           hitCount = 0;
           missCount++;
           if (!isPlaying) {
-            msg.textContent = `Fit waveform inside ring (${activeSectors}/8 slices | ink ${Math.round(inkRatio * 100)}%)`;
+            msg.textContent = `Align waveform (${activeSectors}/8 slices | ink ${Math.round(inkRatio * 100)}%)`;
           }
           if (isPlaying && missCount > 15) {
             isPlaying = false;
