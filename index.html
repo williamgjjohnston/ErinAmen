@@ -109,15 +109,15 @@
     async function startScanner() {
       document.getElementById('startScreen').style.display = 'none';
 
-      // Unlock audio directly on user tap
       beat.volume = 1.0;
-      beat.muted = false;
+      beat.muted = true;
       try {
         await beat.play();
         beat.pause();
         beat.currentTime = 0;
+        beat.muted = false;
       } catch (e) {
-        msg.textContent = 'Audio error: Check that amen.wav is in GitHub.';
+        beat.muted = false;
       }
 
       try {
@@ -145,7 +145,9 @@
         const data = ctx.getImageData(0, 0, 120, 120).data;
 
         let centerSum = 0, centerCount = 0;
-        let ringSum = 0, ringCount = 0;
+        let outerSum = 0, outerCount = 0;
+        const sectorSum = new Array(8).fill(0);
+        const sectorCount = new Array(8).fill(0);
         let ringVariance = 0, prevLum = -1;
 
         for (let y = 0; y < 120; y++) {
@@ -156,36 +158,54 @@
             const idx = (y * 120 + x) * 4;
             const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
 
-            // Inner open center
-            if (dist < 20) {
+            // Inner empty center
+            if (dist < 18) {
               centerSum += lum;
               centerCount++;
             } 
-            // Wide circular waveform band
-            else if (dist >= 24 && dist <= 52) {
-              ringSum += lum;
-              ringCount++;
+            // 8-sector circular waveform ring
+            else if (dist >= 26 && dist <= 48) {
+              const angle = Math.atan2(dy, dx) + Math.PI; // 0 to 2*PI
+              const sector = Math.min(7, Math.floor((angle / (Math.PI * 2)) * 8));
+              sectorSum[sector] += lum;
+              sectorCount[sector]++;
+
               if (prevLum >= 0) ringVariance += Math.abs(lum - prevLum);
               prevLum = lum;
+            }
+            // Outer clean border outside the circle
+            else if (dist > 52 && dist <= 59) {
+              outerSum += lum;
+              outerCount++;
             }
           }
         }
 
         const centerAvg = centerSum / centerCount;
-        const ringAvg = ringSum / ringCount;
-        const contrast = centerAvg - ringAvg;
-        const spikiness = ringVariance / ringCount;
+        const outerAvg = outerSum / outerCount;
+        const totalRingPixels = sectorCount.reduce((a, b) => a + b, 0);
+        const spikiness = ringVariance / totalRingPixels;
 
-        // Sensitive detection for paper, screens, and skin
-        const detected = contrast > 5 && spikiness > 7;
+        // Count how many of the 8 pie slices around the circle contain dark ink
+        let darkSectors = 0;
+        for (let s = 0; s < 8; s++) {
+          const sAvg = sectorSum[s] / sectorCount[s];
+          if ((centerAvg - sAvg) > 15 && (outerAvg - sAvg) > 12) {
+            darkSectors++;
+          }
+        }
+
+        // Requires a complete 360-degree ring (at least 6 of 8 slices) + sharp waveform spikes
+        const detected = darkSectors >= 6 && spikiness > 14;
 
         if (detected) {
           missCount = 0;
           hitCount++;
-          if (!isPlaying && hitCount >= 2) {
+          if (!isPlaying && hitCount >= 4) {
             isPlaying = true;
             reticle.classList.add('active');
             msg.textContent = 'Playing Amen Break...';
+            beat.muted = false;
             beat.play().catch(() => {
               msg.textContent = 'Tap screen once to allow sound';
             });
@@ -204,7 +224,6 @@
       requestAnimationFrame(scanLoop);
     }
 
-    // Fallback tap-to-unmute anywhere on screen
     document.body.addEventListener('click', () => {
       if (isPlaying && beat.paused) {
         beat.play();
