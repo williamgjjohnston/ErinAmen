@@ -3,7 +3,7 @@
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Amen Break Scanner</title>
-  <script src="https://jsdelivr.net"></script>
+  <script src="./mindar-image-three.prod.js"></script>
   <style>
     html, body, #container {
       margin: 0;
@@ -77,7 +77,6 @@
   <script>
     const startBtn = document.getElementById('startBtn');
 
-    // Wait until MindAR is 100% loaded before enabling the button
     const checkReady = setInterval(() => {
       if (window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.MindARThree) {
         clearInterval(checkReady);
