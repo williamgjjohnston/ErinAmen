@@ -33,16 +33,10 @@
       font-weight: bold;
       border-radius: 50px;
       border: none;
-      background: #666;
-      color: #ccc;
-      cursor: not-allowed;
-      margin-top: 16px;
-      transition: background 0.2s, color 0.2s;
-    }
-    #startBtn.ready {
       background: #ffffff;
       color: #000000;
       cursor: pointer;
+      margin-top: 16px;
     }
     #msg {
       position: fixed;
@@ -66,7 +60,7 @@
   <div id="startScreen">
     <h2>Amen Break Tattoo Scanner</h2>
     <p>Tap below to enable camera and audio</p>
-    <button id="startBtn" disabled>Loading Engine...</button>
+    <button id="startBtn" onclick="startApp()">Start Scanner</button>
   </div>
 
   <div id="msg">Starting camera...</div>
@@ -75,18 +69,6 @@
   <audio id="beat" src="./amen.wav" loop preload="metadata"></audio>
 
   <script>
-    const startBtn = document.getElementById('startBtn');
-
-    const checkReady = setInterval(() => {
-      if (window.MINDAR && window.MINDAR.IMAGE && window.MINDAR.IMAGE.MindARThree) {
-        clearInterval(checkReady);
-        startBtn.disabled = false;
-        startBtn.classList.add('ready');
-        startBtn.textContent = 'Start Scanner';
-        startBtn.onclick = startApp;
-      }
-    }, 200);
-
     async function startApp() {
       const startScreen = document.getElementById('startScreen');
       const msg = document.getElementById('msg');
