@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amen Break Tattoo Scanner</title>
+  <script src="https://aframe.io"></script>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      overflow: hidden !important;
+      background: transparent !important;
+      font-family: sans-serif;
+    }
+    a-scene, .a-canvas {
+      background: transparent !important;
+    }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.9);
+      color: white;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      text-align: center;
+      padding: 20px;
+    }
+    button {
+      padding: 18px 36px;
+      font-size: 18px;
+      font-weight: bold;
+      border: none;
+      border-radius: 50px;
+      background: #ffffff;
+      color: #000000;
+      cursor: pointer;
+      margin-top: 16px;
+    }
+    #status {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.85);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 20px;
+      font-size: 14px;
+      z-index: 9998;
+      display: none;
+      text-align: center;
+      max-width: 85%;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="overlay">
+    <h2>Amen Break Tattoo Scanner</h2>
+    <p>Tap below to enable camera and audio.</p>
+    <button id="startBtn">Start Scanner</button>
+  </div>
+
+  <div id="status">Starting camera...</div>
+
+  <audio id="amenAudio" src="./amen.wav" loop preload="auto"></audio>
+
+  <a-scene
+    mindar-image="imageTargetSrc: ./targets.mind; autoStart: false; uiScanning: yes;"
+    color-space="sRGB"
+    renderer="colorManagement: true; alpha: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+    
+  </a-scene>
+
+  <script>
+    const startBtn = document.getElementById('startBtn');
+    const overlay = document.getElementById('overlay');
+    const statusText = document.getElementById('status');
+    const audio = document.getElementById('amenAudio');
+    const sceneEl = document.querySelector('a-scene');
+    const targetEl = document.getElementById('tattooTarget');
+
+    sceneEl.addEventListener('arReady', () => {
+      statusText.textContent = 'Scanning for waveform...';
+    });
+
+    sceneEl.addEventListener('arError', () => {
+      statusText.textContent = 'Camera error: Allow camera permission in Chrome settings.';
+    });
+
+    targetEl.addEventListener('targetFound', () => {
+      statusText.textContent = 'Playing Amen Break...';
+      audio.muted = false;
+      audio.play();
+    });
+
+    targetEl.addEventListener('targetLost', () => {
+      statusText.textContent = 'Scanning for waveform...';
+      audio.pause();
+    });
+
+    startBtn.addEventListener('click', () => {
+      overlay.style.display = 'none';
+      statusText.style.display = 'block';
+      statusText.textContent = 'Starting camera...';
+
+      // Silently unlock audio on Android Chrome without leaking a snare hit
+      audio.muted = true;
+      audio.play().then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.muted = false;
+      }).catch(() => {
+        audio.muted = false;
+      });
+
+      const startAR = () => {
+        const arSystem = sceneEl.systems['mindar-image-system'];
+        if (arSystem) {
+          arSystem.start();
+        }
+      };
+
+      if (sceneEl.hasLoaded) {
+        startAR();
+      } else {
+        sceneEl.addEventListener('loaded', startAR, { once: true });
+      }
+    });
+  </script>
+</body>
+</html>
