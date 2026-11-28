@@ -74,7 +74,7 @@
       font-size: 14px;
       z-index: 5;
       text-align: center;
-      max-width: 88%;
+      max-width: 90%;
     }
     canvas { display: none; }
   </style>
@@ -146,9 +146,7 @@
 
         let centerSum = 0, centerCount = 0;
         let outerSum = 0, outerCount = 0;
-        const sectorSum = new Array(8).fill(0);
-        const sectorCount = new Array(8).fill(0);
-        let ringVariance = 0, prevLum = -1;
+        const ringPixels = [];
 
         for (let y = 0; y < 120; y++) {
           for (let x = 0; x < 120; x++) {
@@ -158,23 +156,14 @@
             const idx = (y * 120 + x) * 4;
             const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
 
-            // Inner empty center
-            if (dist < 18) {
+            if (dist < 22) {
               centerSum += lum;
               centerCount++;
-            } 
-            // 8-sector circular waveform ring
-            else if (dist >= 26 && dist <= 48) {
-              const angle = Math.atan2(dy, dx) + Math.PI; // 0 to 2*PI
+            } else if (dist >= 26 && dist <= 50) {
+              const angle = Math.atan2(dy, dx) + Math.PI;
               const sector = Math.min(7, Math.floor((angle / (Math.PI * 2)) * 8));
-              sectorSum[sector] += lum;
-              sectorCount[sector]++;
-
-              if (prevLum >= 0) ringVariance += Math.abs(lum - prevLum);
-              prevLum = lum;
-            }
-            // Outer clean border outside the circle
-            else if (dist > 52 && dist <= 59) {
+              ringPixels.push({ sector, lum });
+            } else if (dist > 53 && dist <= 59) {
               outerSum += lum;
               outerCount++;
             }
@@ -183,25 +172,35 @@
 
         const centerAvg = centerSum / centerCount;
         const outerAvg = outerSum / outerCount;
-        const totalRingPixels = sectorCount.reduce((a, b) => a + b, 0);
-        const spikiness = ringVariance / totalRingPixels;
+        const bgRef = Math.min(centerAvg, outerAvg);
 
-        // Count how many of the 8 pie slices around the circle contain dark ink
-        let darkSectors = 0;
-        for (let s = 0; s < 8; s++) {
-          const sAvg = sectorSum[s] / sectorCount[s];
-          if ((centerAvg - sAvg) > 15 && (outerAvg - sAvg) > 12) {
-            darkSectors++;
+        // Count dark ink pixels in each of the 8 pie slices (detects even the thin 4 o'clock line)
+        const inkCounts = new Array(8).fill(0);
+        let totalInk = 0;
+
+        for (let i = 0; i < ringPixels.length; i++) {
+          const p = ringPixels[i];
+          if (p.lum < bgRef - 24) {
+            inkCounts[p.sector]++;
+            totalInk++;
           }
         }
 
-        // Requires a complete 360-degree ring (at least 6 of 8 slices) + sharp waveform spikes
-        const detected = darkSectors >= 6 && spikiness > 14;
+        let activeSectors = 0;
+        for (let s = 0; s < 8; s++) {
+          if (inkCounts[s] >= 6) {
+            activeSectors++;
+          }
+        }
+
+        // Complete closed ring (at least 7 of 8 slices have ink, without being a solid dark blob)
+        const inkRatio = totalInk / ringPixels.length;
+        const detected = activeSectors >= 7 && inkRatio > 0.04 && inkRatio < 0.55;
 
         if (detected) {
           missCount = 0;
           hitCount++;
-          if (!isPlaying && hitCount >= 4) {
+          if (!isPlaying && hitCount >= 3) {
             isPlaying = true;
             reticle.classList.add('active');
             msg.textContent = 'Playing Amen Break...';
@@ -213,10 +212,12 @@
         } else {
           hitCount = 0;
           missCount++;
+          if (!isPlaying) {
+            msg.textContent = `Align ring (${activeSectors}/8 slices | ink ${Math.round(inkRatio * 100)}%)`;
+          }
           if (isPlaying && missCount > 15) {
             isPlaying = false;
             reticle.classList.remove('active');
-            msg.textContent = 'Align circular waveform inside ring';
             beat.pause();
           }
         }
