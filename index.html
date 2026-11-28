@@ -109,14 +109,16 @@
     async function startScanner() {
       document.getElementById('startScreen').style.display = 'none';
 
-      beat.muted = true;
-      beat.play().then(() => {
+      // Unlock audio directly on user tap
+      beat.volume = 1.0;
+      beat.muted = false;
+      try {
+        await beat.play();
         beat.pause();
         beat.currentTime = 0;
-        beat.muted = false;
-      }).catch(() => {
-        beat.muted = false;
-      });
+      } catch (e) {
+        msg.textContent = 'Audio error: Check that amen.wav is in GitHub.';
+      }
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -127,7 +129,7 @@
         await video.play();
         scanLoop();
       } catch (err) {
-        msg.textContent = 'Camera blocked: Tap the icon next to the URL and allow Camera.';
+        msg.textContent = 'Camera blocked: Allow camera in browser settings.';
       }
     }
 
@@ -144,7 +146,6 @@
 
         let centerSum = 0, centerCount = 0;
         let ringSum = 0, ringCount = 0;
-        let outerSum = 0, outerCount = 0;
         let ringVariance = 0, prevLum = -1;
 
         for (let y = 0; y < 120; y++) {
@@ -155,45 +156,44 @@
             const idx = (y * 120 + x) * 4;
             const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
 
-            if (dist < 22) {
+            // Inner open center
+            if (dist < 20) {
               centerSum += lum;
               centerCount++;
-            } else if (dist >= 30 && dist <= 48) {
+            } 
+            // Wide circular waveform band
+            else if (dist >= 24 && dist <= 52) {
               ringSum += lum;
               ringCount++;
               if (prevLum >= 0) ringVariance += Math.abs(lum - prevLum);
               prevLum = lum;
-            } else if (dist > 52 && dist <= 59) {
-              outerSum += lum;
-              outerCount++;
             }
           }
         }
 
         const centerAvg = centerSum / centerCount;
         const ringAvg = ringSum / ringCount;
-        const outerAvg = outerSum / outerCount;
-        const innerContrast = centerAvg - ringAvg;
-        const outerContrast = outerAvg - ringAvg;
+        const contrast = centerAvg - ringAvg;
         const spikiness = ringVariance / ringCount;
 
-        // Works across paper and all skin tones: dark spiky ring surrounded by lighter skin inside and out
-        const detected = innerContrast > 9 && outerContrast > 8 && spikiness > 10;
+        // Sensitive detection for paper, screens, and skin
+        const detected = contrast > 5 && spikiness > 7;
 
         if (detected) {
           missCount = 0;
           hitCount++;
-          if (!isPlaying && hitCount >= 3) {
+          if (!isPlaying && hitCount >= 2) {
             isPlaying = true;
             reticle.classList.add('active');
             msg.textContent = 'Playing Amen Break...';
-            beat.muted = false;
-            beat.play();
+            beat.play().catch(() => {
+              msg.textContent = 'Tap screen once to allow sound';
+            });
           }
         } else {
           hitCount = 0;
           missCount++;
-          if (isPlaying && missCount > 18) {
+          if (isPlaying && missCount > 15) {
             isPlaying = false;
             reticle.classList.remove('active');
             msg.textContent = 'Align circular waveform inside ring';
@@ -203,6 +203,13 @@
       }
       requestAnimationFrame(scanLoop);
     }
+
+    // Fallback tap-to-unmute anywhere on screen
+    document.body.addEventListener('click', () => {
+      if (isPlaying && beat.paused) {
+        beat.play();
+      }
+    });
   </script>
 </body>
 </html>
