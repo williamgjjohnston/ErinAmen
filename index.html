@@ -24,8 +24,8 @@
       position: fixed;
       top: 50%;
       left: 50%;
-      width: 240px;
-      height: 240px;
+      width: 250px;
+      height: 250px;
       transform: translate(-50%, -50%);
       border: 3px dashed rgba(255, 255, 255, 0.85);
       border-radius: 50%;
@@ -83,13 +83,13 @@
 
   <div id="startScreen">
     <h2>Amen Break Tattoo Scanner</h2>
-    <p>Tap below to open camera and align your circular tattoo inside the ring.</p>
+    <p>Tap below to open camera and place your circular tattoo anywhere inside the ring.</p>
     <button id="startBtn" onclick="startScanner()">Start Scanner</button>
   </div>
 
   <video id="cam" autoplay playsinline muted></video>
   <div id="reticle"></div>
-  <div id="msg">Align circular waveform inside ring</div>
+  <div id="msg">Fit circular waveform inside ring</div>
   <canvas id="proc" width="120" height="120"></canvas>
 
   <audio id="beat" src="./amen.wav" loop preload="auto"></audio>
@@ -140,7 +140,6 @@
         const sw = window.innerWidth;
         const sh = window.innerHeight;
 
-        // Exact 1:1 mapping of the 240px on-screen circle to the camera video frame
         const displayScale = Math.max(sw / vw, sh / vh);
         const cropSize = 260 / displayScale;
         const sx = (vw - cropSize) / 2;
@@ -151,7 +150,7 @@
 
         let centerSum = 0, centerCount = 0;
         let outerSum = 0, outerCount = 0;
-        const ringPixels = [];
+        const scanPixels = [];
 
         for (let y = 0; y < 120; y++) {
           for (let x = 0; x < 120; x++) {
@@ -161,14 +160,19 @@
             const idx = (y * 120 + x) * 4;
             const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
 
-            if (dist < 18) {
+            // Pinpoint center skin/paper sample
+            if (dist < 7) {
               centerSum += lum;
               centerCount++;
-            } else if (dist >= 20 && dist <= 54) {
+            } 
+            // Wide size-independent zone covering small to large circles inside the reticle
+            else if (dist >= 8 && dist <= 55) {
               const angle = Math.atan2(dy, dx) + Math.PI;
               const sector = Math.min(7, Math.floor((angle / (Math.PI * 2)) * 8));
-              ringPixels.push({ sector, lum });
-            } else if (dist > 55 && dist <= 60) {
+              scanPixels.push({ sector, lum });
+            } 
+            // Outer clean border right at the dashed line
+            else if (dist > 56 && dist <= 60) {
               outerSum += lum;
               outerCount++;
             }
@@ -182,9 +186,9 @@
         const inkCounts = new Array(8).fill(0);
         let totalInk = 0;
 
-        for (let i = 0; i < ringPixels.length; i++) {
-          const p = ringPixels[i];
-          if (p.lum < bgRef - 15) {
+        for (let i = 0; i < scanPixels.length; i++) {
+          const p = scanPixels[i];
+          if (p.lum < bgRef - 16) {
             inkCounts[p.sector]++;
             totalInk++;
           }
@@ -197,8 +201,9 @@
           }
         }
 
-        const inkRatio = totalInk / ringPixels.length;
-        const detected = activeSectors >= 6 && inkRatio > 0.03 && inkRatio < 0.65;
+        const inkRatio = totalInk / scanPixels.length;
+        // Works whether the waveform is small near the center or large near the edge
+        const detected = activeSectors >= 6 && inkRatio > 0.02 && inkRatio < 0.65;
 
         if (detected) {
           missCount = 0;
@@ -216,7 +221,7 @@
           hitCount = 0;
           missCount++;
           if (!isPlaying) {
-            msg.textContent = `Align ring (${activeSectors}/8 slices | ink ${Math.round(inkRatio * 100)}%)`;
+            msg.textContent = `Fit waveform inside ring (${activeSectors}/8 slices | ink ${Math.round(inkRatio * 100)}%)`;
           }
           if (isPlaying && missCount > 15) {
             isPlaying = false;
